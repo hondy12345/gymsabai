@@ -1,0 +1,68 @@
+# Gymsabai - Docker Compose設定
+# タイ旅行者向けジム検索サービス
+
+version: '3.8'
+
+services:
+  # Next.jsアプリケーション
+  nextjs:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: gymsabai-nextjs
+    ports:
+      - "3000:3000"  # ホストの3000番ポートをコンテナの3000番にマッピング
+    volumes:
+      - ./frontend:/app  # ローカルのfrontendディレクトリをコンテナの/appにマウント（開発時のホットリロード用）
+      - /app/node_modules  # node_modulesはコンテナ内で管理
+      - /app/.next  # .nextディレクトリもコンテナ内で管理
+    environment:
+      - NODE_ENV=development
+      - DATABASE_URL=${DATABASE_URL}  # .envファイルから環境変数を読み込む
+    depends_on:
+      - mariadb  # MariaDBが起動してからNext.jsを起動
+    networks:
+      - gymsabai-network
+    command: npm run dev  # 開発サーバーを起動
+
+  # MariaDBデータベース
+  mariadb:
+    image: mariadb:11  # MariaDB 11.xの最新版を使用
+    container_name: gymsabai-mariadb
+    ports:
+      - "3306:3306"  # ホストの3306番ポートをコンテナの3306番にマッピング
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}  # rootユーザーのパスワード
+      - MYSQL_DATABASE=${MYSQL_DATABASE}  # 初期データベース名
+      - MYSQL_USER=${MYSQL_USER}  # 通常ユーザー名
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}  # 通常ユーザーのパスワード
+    volumes:
+      - mariadb-data:/var/lib/mysql  # データベースの永続化（Dockerボリューム使用）
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql  # 初期化SQLスクリプト
+    networks:
+      - gymsabai-network
+
+  # phpMyAdmin - DB管理ツール
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: gymsabai-phpmyadmin
+    ports:
+      - "8080:80"  # ホストの8080番ポートをコンテナの80番にマッピング
+    environment:
+      - PMA_HOST=mariadb  # 接続先のMariaDBコンテナ名
+      - PMA_PORT=3306
+      - PMA_USER=${MYSQL_USER}
+      - PMA_PASSWORD=${MYSQL_PASSWORD}
+    depends_on:
+      - mariadb  # MariaDBが起動してからphpMyAdminを起動
+    networks:
+      - gymsabai-network
+
+# ネットワーク設定（コンテナ間通信用）
+networks:
+  gymsabai-network:
+    driver: bridge
+
+# ボリューム設定（データ永続化用）
+volumes:
+  mariadb-data:  # MariaDBのデータを保存するボリューム
